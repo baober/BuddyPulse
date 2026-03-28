@@ -1,0 +1,1410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BuddyPulse — C方案 纯网格 Cell 设计</title>
+<style>
+  :root {
+    --bg-deep: #0D0D12;
+    --bg-mid: #14141C;
+    --bg-surface: #1A1A24;
+    --text-primary: rgba(255,255,255,0.92);
+    --text-secondary: rgba(255,255,255,0.60);
+    --text-tertiary: rgba(255,255,255,0.35);
+    --color-idle: #8E8E93;
+    --color-writing: #30D158;
+    --color-researching: #0A84FF;
+    --color-executing: #FF9F0A;
+    --color-syncing: #BF5AF2;
+    --color-error: #FF453A;
+    --color-offline: rgba(255,255,255,0.25);
+    --color-thinking: #FFD60A;
+    --color-waiting: #64D2FF;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #080810;
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ========== Header ========== */
+  .page-header {
+    text-align: center;
+    padding: 40px 20px 24px;
+    background: linear-gradient(180deg, #12121A 0%, #080810 100%);
+  }
+  .page-header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, #0A84FF, #BF5AF2);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 8px;
+  }
+  .page-header p {
+    color: var(--text-secondary);
+    font-size: 14px;
+  }
+
+  /* ========== Section ========== */
+  .section {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 32px 20px;
+  }
+  .section-title {
+    font-size: 18px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .section-title .badge {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: rgba(10,132,255,0.15);
+    color: #0A84FF;
+  }
+  .section-desc {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.6;
+    margin-bottom: 20px;
+    max-width: 680px;
+  }
+
+  /* ========== Controls ========== */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+    align-items: center;
+  }
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .control-group label {
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+  .control-group input[type="range"] {
+    width: 100px;
+    accent-color: #0A84FF;
+  }
+  .control-group .val {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+    min-width: 32px;
+  }
+  .btn-group {
+    display: flex;
+    gap: 4px;
+  }
+  .btn {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(255,255,255,0.05);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .btn:hover { background: rgba(255,255,255,0.1); color: var(--text-primary); }
+  .btn.active { background: rgba(10,132,255,0.2); border-color: rgba(10,132,255,0.4); color: #0A84FF; }
+
+  /* ========== Window Chrome ========== */
+  .window-frame {
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.06);
+    margin: 0 auto;
+    transition: width 0.4s ease, height 0.4s ease;
+    position: relative;
+  }
+  .titlebar {
+    height: 32px;
+    background: linear-gradient(180deg, #2A2A32 0%, #222228 100%);
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    -webkit-app-region: drag;
+    position: relative;
+  }
+  .traffic-lights {
+    display: flex;
+    gap: 6px;
+  }
+  .traffic-light {
+    width: 10px; height: 10px; border-radius: 50%;
+  }
+  .tl-close { background: #FF5F57; }
+  .tl-minimize { background: #FEBC2E; }
+  .tl-maximize { background: #28C840; }
+  .titlebar-text {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  /* ========== Grid Container ========== */
+  .grid-container {
+    position: relative;
+    overflow: hidden;
+    transition: height 0.4s ease;
+  }
+
+  /* Background texture overlay */
+  .grid-container::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      radial-gradient(circle, rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size: 20px 20px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .grid-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+  }
+
+  .grid {
+    display: grid;
+    position: relative;
+    z-index: 1;
+    transition: all 0.3s ease;
+  }
+
+  /* ========== Cell ========== */
+  .cell {
+    border-radius: 6px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+  }
+  .cell:hover {
+    transform: scale(1.02);
+    z-index: 10;
+  }
+
+  /* Cell background image layer */
+  .cell-bg {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    z-index: 0;
+  }
+  .cell-bg img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  /* Fallback when no room bg image: subtle gradient */
+  .cell-bg.fallback {
+    background: linear-gradient(180deg,
+      rgba(35,35,48,0.95) 0%,
+      rgba(28,28,38,0.98) 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+
+  /* State glow overlay (windowGlow equivalent) */
+  .cell-glow {
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    z-index: 1;
+    opacity: 0;
+    transition: opacity 0.5s ease, background 0.5s ease;
+    pointer-events: none;
+  }
+  .cell.active .cell-glow {
+    opacity: 1;
+  }
+
+  /* ========== Image Area (Animation Zone) ========== */
+  .cell-image-area {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Geometric animation placeholder */
+  .anim-circle {
+    border-radius: 50%;
+    transition: all 0.5s ease;
+  }
+
+  /* ========== Text Area ========== */
+  .cell-text-area {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .text-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px;
+    line-height: 1.3;
+    min-width: 0;
+  }
+
+  .text-row .left {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .text-row .right {
+    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 50%;
+    text-align: right;
+  }
+
+  .agent-name {
+    font-family: 'SF Mono', 'Menlo', monospace;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .model-name {
+    font-family: 'SF Mono', 'Menlo', monospace;
+    font-weight: 400;
+    color: rgba(255,255,255,0.55);
+  }
+  .state-dot {
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    margin-right: 3px;
+    vertical-align: middle;
+    position: relative;
+    top: -0.5px;
+  }
+  .state-name {
+    font-family: 'SF Mono', 'Menlo', monospace;
+    font-weight: 500;
+  }
+  .state-msg {
+    font-weight: 400;
+    color: rgba(255,255,255,0.45);
+  }
+
+  /* ========== Edge Glow (底部灯带) ========== */
+  .edge-glow {
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    right: 0;
+    height: 6px;
+    z-index: 3;
+    border-radius: 0 0 6px 6px;
+    opacity: 0;
+    transition: opacity 0.5s ease;
+    pointer-events: none;
+  }
+  .cell.active .edge-glow {
+    opacity: 1;
+  }
+
+  /* ========== Breathing animation ========== */
+  @keyframes breathe {
+    0%, 100% { opacity: 0.92; }
+    50% { opacity: 1; }
+  }
+  .cell.active .cell-bg {
+    animation: breathe 3s ease-in-out infinite;
+  }
+  .cell.offline .cell-bg {
+    animation: none;
+    opacity: 0.6;
+  }
+
+  /* ========== Animation keyframes ========== */
+  @keyframes pulse {
+    0%, 100% { transform: scale(0.9); opacity: 0.8; }
+    50% { transform: scale(1.1); opacity: 1; }
+  }
+  @keyframes rotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+  @keyframes bounce {
+    0%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-6px); }
+    50% { transform: translateY(0); }
+    70% { transform: translateY(-3px); }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    40% { transform: translateX(4px); }
+    60% { transform: translateX(-2px); }
+    80% { transform: translateX(2px); }
+  }
+  @keyframes sync-pulse {
+    0%, 100% { transform: scale(0.85); opacity: 0.7; }
+    50% { transform: scale(1.15); opacity: 1; }
+  }
+  @keyframes idle-breathe {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 0.85; }
+  }
+
+  .anim-writing    { animation: pulse 0.6s ease-in-out infinite; }
+  .anim-researching { animation: rotate 3s linear infinite; }
+  .anim-executing  { animation: bounce 0.8s ease-in-out infinite; }
+  .anim-syncing    { animation: sync-pulse 0.35s ease-in-out infinite; }
+  .anim-error      { animation: shake 0.5s ease-in-out infinite; }
+  .anim-idle       { animation: idle-breathe 2s ease-in-out infinite; }
+  .anim-thinking   { animation: rotate 5s linear infinite; }
+  .anim-waiting    { animation: pulse 1.5s ease-in-out infinite; }
+  .anim-offline    { opacity: 0.25; }
+
+  /* ========== Empty Cell ========== */
+  .cell.empty {
+    border: 1px dashed rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.01);
+  }
+  .cell.empty .plus-icon {
+    color: rgba(255,255,255,0.08);
+    font-size: 20px;
+    font-weight: 300;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  /* ========== Separator ========== */
+  .separator {
+    width: 100%;
+    height: 1px;
+    background: rgba(255,255,255,0.06);
+    flex-shrink: 0;
+  }
+
+  /* ========== Design Spec Table ========== */
+  .spec-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin-top: 12px;
+  }
+  .spec-table th, .spec-table td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .spec-table th {
+    color: var(--text-tertiary);
+    font-weight: 500;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .spec-table td { color: var(--text-secondary); }
+  .spec-table td code {
+    background: rgba(255,255,255,0.06);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    color: #0A84FF;
+    font-family: 'SF Mono', monospace;
+  }
+  .spec-table tr:hover td { color: var(--text-primary); }
+
+  /* ========== Cell Anatomy Diagram ========== */
+  .anatomy-container {
+    display: flex;
+    gap: 32px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .anatomy-cell {
+    width: 220px;
+    flex-shrink: 0;
+  }
+  .anatomy-annotations {
+    flex: 1;
+    min-width: 280px;
+  }
+  .annotation-item {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+    align-items: flex-start;
+  }
+  .annotation-item .num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(10,132,255,0.15);
+    color: #0A84FF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .annotation-item .desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+  .annotation-item .desc strong {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+
+  /* ========== Highlight Cards ========== */
+  .highlight-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+  }
+  .highlight-card {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 10px;
+    padding: 16px;
+    transition: all 0.3s;
+  }
+  .highlight-card:hover {
+    background: rgba(255,255,255,0.05);
+    border-color: rgba(255,255,255,0.1);
+  }
+  .highlight-card .stars {
+    font-size: 12px;
+    margin-bottom: 6px;
+  }
+  .highlight-card h3 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .highlight-card p {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  /* ========== Theme Swatch ========== */
+  .theme-swatches {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+    flex-wrap: wrap;
+  }
+  .swatch {
+    width: 80px;
+    height: 100px;
+    border-radius: 8px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.3s;
+    border: 2px solid transparent;
+    position: relative;
+  }
+  .swatch:hover { transform: scale(1.05); }
+  .swatch.active { border-color: #0A84FF; box-shadow: 0 0 12px rgba(10,132,255,0.3); }
+  .swatch .swatch-preview {
+    width: 100%;
+    height: 70%;
+  }
+  .swatch .swatch-label {
+    height: 30%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    color: var(--text-secondary);
+    background: rgba(0,0,0,0.5);
+  }
+
+  /* ========== Divider ========== */
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.06), transparent);
+    margin: 24px 0;
+  }
+
+  /* ========== Comparison ========== */
+  .comparison {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin-top: 16px;
+  }
+  .comparison-panel {
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .comparison-panel .panel-header {
+    padding: 10px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.03);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .comparison-panel .panel-body {
+    padding: 12px;
+  }
+
+  @media (max-width: 700px) {
+    .comparison { grid-template-columns: 1fr; }
+    .anatomy-container { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<div class="page-header">
+  <h1>C方案 · 纯网格 Cell 设计</h1>
+  <p>保留 roomBgLayer 背景图机制 · 图片区 + 文字区分区布局 · 状态边缘光晕</p>
+</div>
+
+<!-- ==================== SECTION 1: Live Preview ==================== -->
+<div class="section">
+  <div class="section-title">
+    ① 实时预览
+    <span class="badge">可交互</span>
+  </div>
+  <div class="section-desc">
+    拖动滑块调整窗口大小和网格参数，模拟不同尺寸下的 Cell 表现。Cell 的字体、动画区域、edge glow 都会自适应缩放。
+  </div>
+
+  <!-- Controls -->
+  <div class="controls">
+    <div class="control-group">
+      <label>窗口宽</label>
+      <input type="range" id="ctrl-width" min="320" max="900" value="540" step="10">
+      <span class="val" id="val-width">540</span>
+    </div>
+    <div class="control-group">
+      <label>窗口高</label>
+      <input type="range" id="ctrl-height" min="300" max="750" value="480" step="10">
+      <span class="val" id="val-height">480</span>
+    </div>
+    <div class="control-group">
+      <label>间距</label>
+      <input type="range" id="ctrl-gap" min="2" max="10" value="4" step="1">
+      <span class="val" id="val-gap">4</span>
+    </div>
+    <div class="control-group">
+      <label>边距</label>
+      <input type="range" id="ctrl-pad" min="2" max="12" value="4" step="1">
+      <span class="val" id="val-pad">4</span>
+    </div>
+    <div class="control-group">
+      <label>图片占比</label>
+      <input type="range" id="ctrl-img-ratio" min="35" max="70" value="40" step="1">
+      <span class="val" id="val-img-ratio">40%</span>
+    </div>
+    <div class="control-group">
+      <label>分隔线</label>
+      <input type="checkbox" id="ctrl-separator" checked>
+    </div>
+    <div class="control-group">
+      <label>Edge Glow</label>
+      <input type="checkbox" id="ctrl-glow" checked>
+    </div>
+    <div class="control-group">
+      <label>微点阵纹理</label>
+      <input type="checkbox" id="ctrl-texture" checked>
+    </div>
+  </div>
+
+  <!-- Background style -->
+  <div class="controls">
+    <div class="control-group">
+      <label>Cell 背景风格：</label>
+    </div>
+    <div class="btn-group" id="bg-style-group">
+      <button class="btn active" data-style="cyberpunk">赛博面板</button>
+      <button class="btn" data-style="terminal">终端窗口</button>
+      <button class="btn" data-style="pixel">像素画框</button>
+      <button class="btn" data-style="glass">毛玻璃</button>
+      <button class="btn" data-style="none">无背景图</button>
+    </div>
+  </div>
+
+  <!-- Window Frame -->
+  <div class="window-frame" id="window-frame">
+    <div class="titlebar">
+      <div class="traffic-lights">
+        <div class="traffic-light tl-close"></div>
+        <div class="traffic-light tl-minimize"></div>
+        <div class="traffic-light tl-maximize"></div>
+      </div>
+      <div class="titlebar-text">BuddyPulse 搭脉</div>
+    </div>
+    <div class="grid-container" id="grid-container">
+      <div class="grid-bg" id="grid-bg"></div>
+      <div class="grid" id="grid"></div>
+    </div>
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 2: Cell Anatomy ==================== -->
+<div class="section">
+  <div class="section-title">② Cell 内部解剖</div>
+  <div class="section-desc">
+    每个 Cell 分为<strong>图片区域</strong>（动画/头像，40%）和<strong>文字区域</strong>（3 行层级排版，60%）。文字区域采用「标题 → 副标题 → 正文」的信息层级，背景图层叠在最底层，状态光晕叠加其上。
+  </div>
+
+  <div class="anatomy-container">
+    <!-- Enlarged single cell -->
+    <div class="anatomy-cell" id="anatomy-cell-container"></div>
+
+    <!-- Annotations -->
+    <div class="anatomy-annotations">
+      <div class="annotation-item">
+        <div class="num">0</div>
+        <div class="desc"><strong>roomBgLayer（背景图层）</strong> — 主题提供的 Cell 背景图，覆盖整个 Cell。支持 aspectFill / aspectFit / stretch 三种缩放模式。没有背景图时回退到半透明深色渐变 + 1px 边框。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">1</div>
+        <div class="desc"><strong>windowGlow（状态柔光层）</strong> — 覆盖整个 Cell 的半透明状态色（15% alpha），活跃时显示、offline 时隐藏。与背景图叠加产生"染色"效果。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">2</div>
+        <div class="desc"><strong>图片区域（40% 高度）</strong> — 放置 GeometricAnimator 或 SpriteAnimator 的区域。未来支持用户自定义头像图片。内边距 2pt。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">3</div>
+        <div class="desc"><strong>分隔线（可选）</strong> — 1px 半透明线，视觉上分隔图片区和文字区。主题可通过 <code>showSeparator</code> 控制。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">4</div>
+        <div class="desc"><strong>文字区域 — 第 1 行「标题」</strong> — Agent ID（semibold 等宽，字体较大），<strong>水平居中</strong>，起到"标题"的视觉效果。下方留 4pt 间距。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">5</div>
+        <div class="desc"><strong>文字区域 — 第 2 行「副标题」</strong> — 左：模型名（regular 等宽，55% 白），右：● 状态点 + 状态名（medium 等宽，状态色）。行间距较紧凑（2pt）。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">6</div>
+        <div class="desc"><strong>文字区域 — 第 3 行「正文」</strong> — 当前消息描述（左对齐，50% 白，支持多行自动换行，最多 3 行）。占据剩余全部高度，尽量完整展示描述文本。</div>
+      </div>
+      <div class="annotation-item">
+        <div class="num">7</div>
+        <div class="desc"><strong>Edge Glow（底部灯带）</strong> — 2px 高的状态色渐变，向下扩散 4px。在深色背景上形成彩色灯带效果，远看即可分辨每个 Agent 的状态。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 3: Font Scale Spec ==================== -->
+<div class="section">
+  <div class="section-title">③ 字体自适应规格</div>
+  <div class="section-desc">
+    字体大小根据 <code>scale = cellWidth / designWidth(80pt)</code> 线性缩放，并 clamp 在 min/max 范围内，确保任何窗口尺寸下都可读。
+  </div>
+
+  <table class="spec-table">
+    <thead>
+      <tr>
+        <th>Label</th>
+        <th>Base</th>
+        <th>Min</th>
+        <th>Max</th>
+        <th>Weight</th>
+        <th>Font</th>
+        <th>对齐</th>
+        <th>颜色</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>nameLabel（标题）</td>
+        <td><code>12pt</code></td>
+        <td><code>8pt</code></td>
+        <td><code>18pt</code></td>
+        <td>semibold</td>
+        <td>Mono</td>
+        <td>居中</td>
+        <td>92% 白</td>
+      </tr>
+      <tr>
+        <td>modelLabel（副标题左）</td>
+        <td><code>8pt</code></td>
+        <td><code>5pt</code></td>
+        <td><code>13pt</code></td>
+        <td>regular</td>
+        <td>Mono</td>
+        <td>左</td>
+        <td>55% 白</td>
+      </tr>
+      <tr>
+        <td>subtitleLabel（副标题右）</td>
+        <td><code>8pt</code></td>
+        <td><code>6pt</code></td>
+        <td><code>13pt</code></td>
+        <td>medium</td>
+        <td>Mono</td>
+        <td>右</td>
+        <td>状态色</td>
+      </tr>
+      <tr>
+        <td>messageLabel（正文）</td>
+        <td><code>7pt</code></td>
+        <td><code>5pt</code></td>
+        <td><code>12pt</code></td>
+        <td>regular</td>
+        <td>System</td>
+        <td>左</td>
+        <td>50% 白</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div style="margin-top:16px">
+    <div class="section-title" style="font-size:14px">Cell 内部 Padding</div>
+    <table class="spec-table" style="max-width:500px">
+      <tbody>
+        <tr><td>Cell 整体内边距</td><td><code>max(2, 3 × scale)</code></td></tr>
+        <tr><td>图片区域内边距</td><td><code>2pt</code></td></tr>
+        <tr><td>图片区域占比</td><td><code>40%</code></td></tr>
+        <tr><td>标题（Row1）→ 副标题（Row2）间距</td><td><code>4pt</code>（较宽，层级分隔）</td></tr>
+        <tr><td>副标题（Row2）→ 正文（Row3）间距</td><td><code>2pt</code>（紧凑）</td></tr>
+        <tr><td>正文（Row3）底部 padding</td><td><code>2pt</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 4: Design Highlights ==================== -->
+<div class="section">
+  <div class="section-title">④ 设计亮点</div>
+
+  <div class="highlight-grid">
+    <div class="highlight-card">
+      <div class="stars">⭐⭐⭐</div>
+      <h3>状态边缘光晕 (Edge Glow)</h3>
+      <p>每个活跃 Cell 底部 2px 状态色渐变灯带，向下扩散 4px。一排 Cell 形成彩色灯带阵列，远看即可分辨状态——信息密度极高且具科技感。</p>
+    </div>
+    <div class="highlight-card">
+      <div class="stars">⭐⭐⭐</div>
+      <h3>背景图主题系统</h3>
+      <p>保留并强化 roomBgLayer 机制。用户只需画一张 Cell 背景图（赛博面板 / 终端窗口 / 像素画框），即可彻底改变视觉风格。状态色柔光叠加背景图，产生高级的"染色"效果。</p>
+    </div>
+    <div class="highlight-card">
+      <div class="stars">⭐⭐</div>
+      <h3>活跃 Cell 微呼吸</h3>
+      <p>活跃状态 Cell 背景 opacity 在 0.92~1.0 之间缓慢循环（3s 周期），让活跃 Cell "活的"，offline/idle 完全静态——不看文字就能感知工作状态。</p>
+    </div>
+    <div class="highlight-card">
+      <div class="stars">⭐⭐</div>
+      <h3>状态转换微动画</h3>
+      <p>状态切换时 windowGlow 颜色执行 0.6s 渐变过渡（而非硬切），同时 edge glow 颜色同步过渡。视觉上像是"呼吸换色"。</p>
+    </div>
+    <div class="highlight-card">
+      <div class="stars">⭐</div>
+      <h3>微点阵背景纹理</h3>
+      <p>全局背景叠加 20×20 微点阵（1.5% 白色），几乎看不见但放大后能感知，增添"数据中心"氛围感。</p>
+    </div>
+    <div class="highlight-card">
+      <div class="stars">⭐</div>
+      <h3>入场淡入动画</h3>
+      <p>新 Agent 注册时 Cell 从 0.9 scale + 0 opacity 动画到 1.0 scale + 1.0 opacity（0.3s），平滑的出现效果。</p>
+    </div>
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 5: Theme / Template Interface ==================== -->
+<div class="section">
+  <div class="section-title">⑤ 主题模板接口扩展</div>
+  <div class="section-desc">
+    <code>Theme.RoomConfig</code> 新增字段，允许主题作者完全自定义 Cell 的视觉表现。
+  </div>
+
+  <table class="spec-table">
+    <thead>
+      <tr><th>字段</th><th>类型</th><th>默认值</th><th>说明</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>imageAreaFraction</code></td>
+        <td><code>CGFloat?</code></td>
+        <td><code>0.40</code></td>
+        <td>图片区占 Cell 高度比例，范围 [0.3, 0.8]</td>
+      </tr>
+      <tr>
+        <td><code>imageAreaImage</code></td>
+        <td><code>String?</code></td>
+        <td><code>nil</code></td>
+        <td>图片区自定义背景图（用户头像/自定义背景）</td>
+      </tr>
+      <tr>
+        <td><code>imageAreaScaleMode</code></td>
+        <td><code>String?</code></td>
+        <td><code>"aspectFill"</code></td>
+        <td>图片区背景缩放模式</td>
+      </tr>
+      <tr>
+        <td><code>showSeparator</code></td>
+        <td><code>Bool?</code></td>
+        <td><code>true</code></td>
+        <td>是否显示图片区/文字区分隔线</td>
+      </tr>
+      <tr>
+        <td><code>separatorColor</code></td>
+        <td><code>String?</code></td>
+        <td><code>"#FFFFFF1A"</code></td>
+        <td>分隔线颜色（hex + alpha）</td>
+      </tr>
+      <tr>
+        <td><code>edgeGlow</code></td>
+        <td><code>Bool?</code></td>
+        <td><code>true</code></td>
+        <td>底部状态灯带是否启用</td>
+      </tr>
+      <tr>
+        <td><code>edgeGlowHeight</code></td>
+        <td><code>CGFloat?</code></td>
+        <td><code>2</code></td>
+        <td>灯带高度 (pt)</td>
+      </tr>
+      <tr>
+        <td><code>textAreaBackground</code></td>
+        <td><code>String?</code></td>
+        <td><code>nil</code></td>
+        <td>文字区域独立背景色（半透明毛玻璃感）</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 6: Background Layers ==================== -->
+<div class="section">
+  <div class="section-title">⑥ 全局背景层级</div>
+
+  <table class="spec-table" style="max-width:600px">
+    <thead><tr><th>层级</th><th>内容</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>L0</code></td><td>纯色渐变</td><td><code>#0D0D12</code> → <code>#1A1A24</code>（极深暗蓝灰）</td></tr>
+      <tr><td><code>L1</code></td><td>微点阵纹理</td><td>20×20 网格，点色 <code>rgba(255,255,255,0.015)</code></td></tr>
+      <tr><td><code>L2</code></td><td>backgroundImageLayer</td><td>主题全局背景图（覆盖 L0+L1）</td></tr>
+      <tr><td><code>L3</code></td><td>Cell 网格</td><td>前景内容</td></tr>
+    </tbody>
+  </table>
+
+  <div style="margin-top:16px">
+    <div class="section-title" style="font-size:14px">布局参数变更</div>
+    <table class="spec-table" style="max-width:600px">
+      <thead><tr><th>参数</th><th>旧值</th><th>新值</th></tr></thead>
+      <tbody>
+        <tr><td>skyFraction</td><td><code>0.12</code></td><td><code>0</code>（删除）</td></tr>
+        <tr><td>roofFraction</td><td><code>0.06</code></td><td><code>0</code>（删除）</td></tr>
+        <tr><td>groundFraction</td><td><code>0.10</code></td><td><code>0</code>（删除）</td></tr>
+        <tr><td>roomAreaFraction</td><td><code>0.72</code></td><td><code>1.0</code></td></tr>
+        <tr><td>buildingMarginX</td><td><code>0.04</code></td><td><code>0</code>（全局 edge padding = 4pt）</td></tr>
+        <tr><td>cell gap</td><td><code>~6pt</code></td><td><code>4pt</code></td></tr>
+        <tr><td>全局 edge padding</td><td>无</td><td><code>4pt</code></td></tr>
+        <tr><td>minColumns</td><td><code>3</code></td><td><code>1</code></td></tr>
+        <tr><td>minRows</td><td><code>3</code></td><td><code>1</code></td></tr>
+        <tr><td>maxCellWidth</td><td><code>110</code></td><td><code>320</code></td></tr>
+        <tr><td>maxCellHeight</td><td><code>130</code></td><td><code>280</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="divider"></div>
+
+<!-- ==================== SECTION 7: Before / After ==================== -->
+<div class="section">
+  <div class="section-title">⑦ 对比：大楼模式 vs 纯网格</div>
+
+  <div class="comparison">
+    <div class="comparison-panel">
+      <div class="panel-header">🏢 现有 · 大楼模式</div>
+      <div class="panel-body" id="comparison-old"></div>
+    </div>
+    <div class="comparison-panel">
+      <div class="panel-header">🔲 新方案 · 纯网格 + 背景图</div>
+      <div class="panel-body" id="comparison-new"></div>
+    </div>
+  </div>
+</div>
+
+<div style="height: 60px"></div>
+
+<script>
+// ========== DATA ==========
+const agents = [
+  { id: 'BuddyPulse', model: 'claude4.6', state: 'idle',        msg: '待命中，等待新任务分配' },
+  { id: 'web-front',   model: 'sonnet4',   state: 'writing',     msg: '重构 RoomCell 三行布局：标题/副标题/正文层级设计' },
+  { id: 'api-server',  model: 'gpt4o',     state: 'researching', msg: '读取数据模型，分析 Agent 注册与状态更新流程' },
+  { id: 'deploy-bot',  model: 'gemini2.5', state: 'executing',   msg: 'CI/CD 流水线部署中' },
+  { id: 'doc-writer',  model: 'kimi-k2.5', state: 'syncing',     msg: '推送文档仓库，同步 API 文档更新' },
+  { id: 'test-runner', model: 'glm5',      state: 'error',       msg: '断言失败 L42: expected 72 tests but got 71' },
+];
+
+const stateColors = {
+  idle: 'var(--color-idle)',
+  writing: 'var(--color-writing)',
+  researching: 'var(--color-researching)',
+  executing: 'var(--color-executing)',
+  syncing: 'var(--color-syncing)',
+  error: 'var(--color-error)',
+  offline: 'var(--color-offline)',
+  thinking: 'var(--color-thinking)',
+  waiting: 'var(--color-waiting)',
+};
+
+const stateNames = {
+  idle: '待命', writing: '编码中', researching: '探索中',
+  executing: '执行中', syncing: '同步中', error: '错误',
+  offline: '离线', thinking: '思考中', waiting: '等待中',
+};
+
+// ========== Cell BG Styles ==========
+const bgStyles = {
+  cyberpunk: {
+    render(w, h) {
+      return `
+        <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="cpbg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1a1a2e" stop-opacity="0.95"/>
+              <stop offset="60%" stop-color="#16213e" stop-opacity="0.92"/>
+              <stop offset="100%" stop-color="#0f3460" stop-opacity="0.88"/>
+            </linearGradient>
+          </defs>
+          <rect width="${w}" height="${h}" rx="6" fill="url(#cpbg)"/>
+          <!-- Corner accents -->
+          <line x1="2" y1="8" x2="2" y2="2" stroke="rgba(10,132,255,0.35)" stroke-width="1"/>
+          <line x1="2" y1="2" x2="8" y2="2" stroke="rgba(10,132,255,0.35)" stroke-width="1"/>
+          <line x1="${w-8}" y1="2" x2="${w-2}" y2="2" stroke="rgba(10,132,255,0.35)" stroke-width="1"/>
+          <line x1="${w-2}" y1="2" x2="${w-2}" y2="8" stroke="rgba(10,132,255,0.35)" stroke-width="1"/>
+          <!-- Bottom edge line -->
+          <line x1="6" y1="${h-2}" x2="${w-6}" y2="${h-2}" stroke="rgba(10,132,255,0.12)" stroke-width="0.5"/>
+          <!-- Subtle scan lines -->
+          ${Array.from({length: Math.floor(h/4)}, (_, i) =>
+            `<line x1="0" y1="${i*4}" x2="${w}" y2="${i*4}" stroke="rgba(255,255,255,0.01)" stroke-width="0.5"/>`
+          ).join('')}
+        </svg>
+      `;
+    }
+  },
+  terminal: {
+    render(w, h) {
+      return `
+        <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="tmbg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1d1f21" stop-opacity="0.96"/>
+              <stop offset="100%" stop-color="#0c0d0e" stop-opacity="0.98"/>
+            </linearGradient>
+          </defs>
+          <rect width="${w}" height="${h}" rx="6" fill="url(#tmbg)"/>
+          <!-- Title bar decoration -->
+          <rect x="0" y="0" width="${w}" height="12" rx="6" fill="rgba(255,255,255,0.04)"/>
+          <circle cx="8" cy="6" r="2" fill="#FF5F57" opacity="0.6"/>
+          <circle cx="16" cy="6" r="2" fill="#FEBC2E" opacity="0.6"/>
+          <circle cx="24" cy="6" r="2" fill="#28C840" opacity="0.6"/>
+          <!-- Border -->
+          <rect x="0.5" y="0.5" width="${w-1}" height="${h-1}" rx="6" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="0.5"/>
+        </svg>
+      `;
+    }
+  },
+  pixel: {
+    render(w, h) {
+      return `
+        <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+          <rect width="${w}" height="${h}" rx="2" fill="#1a1a22" opacity="0.95"/>
+          <!-- Pixel border -->
+          <rect x="1" y="1" width="${w-2}" height="${h-2}" rx="1" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="2" stroke-dasharray="3 1"/>
+          <!-- Corner pixels -->
+          <rect x="2" y="2" width="3" height="3" fill="rgba(48,209,88,0.4)"/>
+          <rect x="${w-5}" y="2" width="3" height="3" fill="rgba(48,209,88,0.4)"/>
+          <rect x="2" y="${h-5}" width="3" height="3" fill="rgba(48,209,88,0.4)"/>
+          <rect x="${w-5}" y="${h-5}" width="3" height="3" fill="rgba(48,209,88,0.4)"/>
+        </svg>
+      `;
+    }
+  },
+  glass: {
+    render(w, h) {
+      return `
+        <svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="glassbg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="rgba(255,255,255,0.08)"/>
+              <stop offset="100%" stop-color="rgba(255,255,255,0.02)"/>
+            </linearGradient>
+          </defs>
+          <rect width="${w}" height="${h}" rx="6" fill="url(#glassbg)"/>
+          <rect x="0.5" y="0.5" width="${w-1}" height="${h-1}" rx="6" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="0.5"/>
+          <!-- Top highlight -->
+          <rect x="4" y="1" width="${w-8}" height="1" rx="0.5" fill="rgba(255,255,255,0.12)"/>
+        </svg>
+      `;
+    }
+  },
+  none: { render() { return ''; } }
+};
+
+let currentBgStyle = 'cyberpunk';
+
+// ========== GRID CALC ==========
+function calcGrid(containerW, containerH, gap, pad) {
+  const maxCellW = 320, maxCellH = 280;
+  const innerW = containerW - 2 * pad;
+  const innerH = containerH - 2 * pad;
+
+  let cols = Math.max(1, Math.floor((innerW + gap) / (maxCellW + gap)));
+  // Clamp to reasonable amount
+  cols = Math.min(cols, 6);
+
+  const cellW = (innerW - gap * (cols - 1)) / cols;
+  let rows = Math.max(1, Math.floor((innerH + gap) / (maxCellH + gap)));
+  rows = Math.min(rows, 6);
+
+  const cellH = (innerH - gap * (rows - 1)) / rows;
+  return { cols, rows, cellW, cellH };
+}
+
+function clamp(val, min, max) { return Math.min(max, Math.max(min, val)); }
+
+// ========== RENDER CELL ==========
+function renderCell(agent, cellW, cellH, imgRatio, showSep, showGlow) {
+  const isActive = agent && agent.state !== 'offline';
+  const isEmpty = !agent;
+  const scale = cellW / 80;
+
+  if (isEmpty) {
+    return `<div class="cell empty" style="width:${cellW}px;height:${cellH}px;border-radius:6px;">
+      <span class="plus-icon">+</span>
+    </div>`;
+  }
+
+  const color = stateColors[agent.state] || stateColors.idle;
+  const stateName = stateNames[agent.state] || agent.state;
+
+  // Font sizes
+  const nameFS = clamp(12 * scale, 8, 18);
+  const modelFS = clamp(8 * scale, 5, 13);
+  const subFS = clamp(8 * scale, 6, 13);
+  const msgFS = clamp(7 * scale, 5, 12);
+  const cellPad = Math.max(2, 3 * scale);
+
+  const imgAreaH = cellH * (imgRatio / 100);
+  const textAreaH = cellH - imgAreaH;
+
+  // Animation circle size
+  const circleSize = Math.min(imgAreaH * 0.5, cellW * 0.4);
+
+  // BG SVG
+  let bgHtml = '';
+  if (currentBgStyle !== 'none') {
+    const svgStr = bgStyles[currentBgStyle].render(cellW, cellH);
+    bgHtml = `<div class="cell-bg" style="position:absolute;inset:0;z-index:0;">
+      ${svgStr}
+    </div>`;
+  } else {
+    bgHtml = `<div class="cell-bg fallback" style="position:absolute;inset:0;z-index:0;"></div>`;
+  }
+
+  // Glow
+  const glowHtml = `<div class="cell-glow" style="background:${color};opacity:${isActive ? 0.12 : 0}"></div>`;
+
+  // Edge glow
+  const edgeGlowHtml = showGlow ?
+    `<div class="edge-glow" style="background:linear-gradient(0deg, ${color} 0%, transparent 100%); opacity:${isActive ? 0.55 : 0}"></div>` : '';
+
+  // Separator
+  const sepHtml = showSep ? `<div class="separator" style="margin:0 ${cellPad}px"></div>` : '';
+
+  // Anim class
+  const animClass = `anim-${agent.state}`;
+
+  return `
+    <div class="cell ${isActive ? 'active' : ''} ${agent.state === 'offline' ? 'offline' : ''}"
+         style="width:${cellW}px;height:${cellH}px;position:relative;">
+      ${bgHtml}
+      ${glowHtml}
+
+      <!-- Image Area -->
+      <div class="cell-image-area" style="height:${imgAreaH}px;padding:${cellPad}px;">
+        <div class="anim-circle ${animClass}"
+             style="width:${circleSize}px;height:${circleSize}px;background:${color};">
+        </div>
+      </div>
+
+      ${sepHtml}
+
+      <!-- Text Area: 3-row hierarchy (title / subtitle / body) -->
+      <div class="cell-text-area" style="height:${textAreaH}px;padding:${cellPad}px ${cellPad + 1}px;">
+        <!-- Row 1: Title — Agent ID, centered, larger font -->
+        <div style="text-align:center;margin-bottom:${Math.max(2, 4 * scale)}px;line-height:1.3;">
+          <span class="agent-name" style="font-size:${nameFS}px">${agent.id}</span>
+        </div>
+        <!-- Row 2: Subtitle — model (left) + ● state (right) -->
+        <div class="text-row" style="margin-bottom:${Math.max(1, 2 * scale)}px;">
+          <span class="left model-name" style="font-size:${modelFS}px">${agent.model}</span>
+          <span class="right">
+            <span class="state-dot" style="background:${color};width:${Math.max(4, subFS * 0.5)}px;height:${Math.max(4, subFS * 0.5)}px;"></span>
+            <span class="state-name" style="font-size:${subFS}px;color:${color}">${stateName}</span>
+          </span>
+        </div>
+        <!-- Row 3: Body — message, left-aligned, multi-line -->
+        <div style="font-size:${msgFS}px;color:rgba(255,255,255,0.50);line-height:1.4;
+                    overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+                    word-break:break-all;">
+          ${agent.msg}
+        </div>
+      </div>
+
+      ${edgeGlowHtml}
+    </div>
+  `;
+}
+
+// ========== RENDER GRID ==========
+function renderGrid() {
+  const containerW = parseInt(document.getElementById('ctrl-width').value);
+  const containerH = parseInt(document.getElementById('ctrl-height').value) - 32; // minus titlebar
+  const gap = parseInt(document.getElementById('ctrl-gap').value);
+  const pad = parseInt(document.getElementById('ctrl-pad').value);
+  const imgRatio = parseInt(document.getElementById('ctrl-img-ratio').value);
+  const showSep = document.getElementById('ctrl-separator').checked;
+  const showGlow = document.getElementById('ctrl-glow').checked;
+  const showTexture = document.getElementById('ctrl-texture').checked;
+
+  // Update display values
+  document.getElementById('val-width').textContent = containerW;
+  document.getElementById('val-height').textContent = containerH + 32;
+  document.getElementById('val-gap').textContent = gap;
+  document.getElementById('val-pad').textContent = pad;
+  document.getElementById('val-img-ratio').textContent = imgRatio + '%';
+
+  // Window size
+  const frame = document.getElementById('window-frame');
+  frame.style.width = containerW + 'px';
+
+  const gc = document.getElementById('grid-container');
+  gc.style.height = containerH + 'px';
+  gc.style.background = `linear-gradient(180deg, #0D0D12 0%, #1A1A24 100%)`;
+
+  // Texture
+  if (showTexture) {
+    gc.style.setProperty('--texture', 'block');
+  } else {
+    gc.style.setProperty('--texture', 'none');
+  }
+  const beforeStyle = showTexture ? 'block' : 'none';
+  // Using a different approach for ::before
+  gc.classList.toggle('no-texture', !showTexture);
+
+  const { cols, rows, cellW, cellH } = calcGrid(containerW, containerH, gap, pad);
+
+  const grid = document.getElementById('grid');
+  grid.style.gridTemplateColumns = `repeat(${cols}, ${cellW}px)`;
+  grid.style.gridTemplateRows = `repeat(${rows}, ${cellH}px)`;
+  grid.style.gap = `${gap}px`;
+  grid.style.padding = `${pad}px`;
+
+  const totalSlots = cols * rows;
+  let html = '';
+  for (let i = 0; i < totalSlots; i++) {
+    const agent = i < agents.length ? agents[i] : null;
+    html += renderCell(agent, cellW, cellH, imgRatio, showSep, showGlow);
+  }
+  grid.innerHTML = html;
+}
+
+// ========== ANATOMY CELL ==========
+function renderAnatomyCell() {
+  const container = document.getElementById('anatomy-cell-container');
+  const agent = { id: 'web-front', model: 'sonnet4', state: 'writing', msg: '重构 RoomCell 三行布局：标题/副标题/正文层级设计' };
+  container.innerHTML = renderCell(agent, 200, 260, 40, true, true);
+  // Scale it up a bit for visibility
+  container.querySelector('.cell').style.width = '200px';
+  container.querySelector('.cell').style.height = '260px';
+}
+
+// ========== COMPARISON ==========
+function renderComparison() {
+  // Old: building style (simplified)
+  const oldPanel = document.getElementById('comparison-old');
+  oldPanel.innerHTML = `
+    <div style="width:100%;height:280px;border-radius:6px;overflow:hidden;position:relative;
+                background: linear-gradient(180deg, #141428 0%, #1f2040 30%, #3A3A4A 35%, #3A3A4A 85%, #242630 85%, #1d1e22 100%);">
+      <!-- Sky -->
+      <div style="position:absolute;top:4%;left:12%;width:3px;height:3px;background:rgba(255,255,230,0.6);border-radius:50%"></div>
+      <div style="position:absolute;top:8%;left:78%;width:2px;height:2px;background:rgba(255,255,230,0.4);border-radius:50%"></div>
+      <!-- Sign -->
+      <div style="position:absolute;top:28%;left:50%;transform:translateX(-50%);font-size:8px;font-family:monospace;color:rgba(230,217,178,0.8);">BuddyPulse</div>
+      <!-- Rooms grid -->
+      <div style="position:absolute;top:34%;left:8%;right:8%;bottom:18%;
+                  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:4px;">
+        ${agents.slice(0,6).map(a => {
+          const c = stateColors[a.state];
+          return `<div style="background:rgba(24,24,32,0.9);border:1px solid rgba(56,56,68,0.6);border-radius:3px;
+                            display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;overflow:hidden;">
+            <div style="width:14px;height:14px;border-radius:50%;background:${c};opacity:0.7;margin-bottom:2px;"></div>
+            <div style="font-size:5px;color:white;opacity:0.8;font-family:monospace;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;">${a.id}</div>
+            <div style="font-size:4px;color:${c};font-family:monospace;">${stateNames[a.state]}</div>
+            <div style="font-size:4px;color:rgba(255,255,255,0.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;text-align:center;">${a.msg}</div>
+          </div>`;
+        }).join('')}
+        ${Array.from({length:3}, () => `<div style="background:rgba(24,24,32,0.6);border:1px solid rgba(56,56,68,0.3);border-radius:3px;display:flex;align-items:center;justify-content:center;">
+          <span style="color:rgba(255,255,255,0.08);font-size:10px;">+</span>
+        </div>`).join('')}
+      </div>
+      <!-- Entrance lights -->
+      <div style="position:absolute;bottom:12%;left:10%;width:12px;height:8px;background:linear-gradient(0deg,rgba(255,217,128,0.3),transparent);border-radius:2px 2px 0 0;"></div>
+      <div style="position:absolute;bottom:12%;right:10%;width:12px;height:8px;background:linear-gradient(0deg,rgba(255,217,128,0.3),transparent);border-radius:2px 2px 0 0;"></div>
+    </div>
+    <div style="text-align:center;font-size:11px;color:var(--text-tertiary);margin-top:8px;">
+      Cell 有效空间占 ~72%，星空/屋顶/地面占 ~28%
+    </div>
+  `;
+
+  // New: pure grid
+  const newPanel = document.getElementById('comparison-new');
+  const g = calcGrid(300, 280, 4, 4);
+  newPanel.innerHTML = `
+    <div style="width:100%;height:280px;border-radius:6px;overflow:hidden;position:relative;
+                background:linear-gradient(180deg, #0D0D12 0%, #1A1A24 100%);
+                background-image:radial-gradient(circle, rgba(255,255,255,0.015) 1px, transparent 1px);
+                background-size:20px 20px;">
+      <div style="display:grid;grid-template-columns:repeat(${g.cols}, 1fr);grid-template-rows:repeat(${g.rows}, 1fr);
+                  gap:4px;padding:4px;height:100%;">
+        ${agents.slice(0,6).map(a => {
+          const c = stateColors[a.state];
+          const sn = stateNames[a.state];
+          return `<div style="border-radius:5px;overflow:hidden;position:relative;display:flex;flex-direction:column;
+                            background:linear-gradient(180deg,rgba(26,26,46,0.95),rgba(15,52,96,0.88));
+                            border:none;">
+            <!-- Glow -->
+            <div style="position:absolute;inset:0;background:${c};opacity:0.1;border-radius:5px;"></div>
+            <!-- Corner accents -->
+            <div style="position:absolute;top:1px;left:1px;width:5px;height:1px;background:rgba(10,132,255,0.3);"></div>
+            <div style="position:absolute;top:1px;left:1px;width:1px;height:5px;background:rgba(10,132,255,0.3);"></div>
+            <!-- Image area (40%) -->
+            <div style="flex:40;display:flex;align-items:center;justify-content:center;position:relative;z-index:1;">
+              <div style="width:22px;height:22px;border-radius:50%;background:${c};opacity:0.85;"></div>
+            </div>
+            <!-- Sep -->
+            <div style="height:1px;background:rgba(255,255,255,0.06);margin:0 3px;flex-shrink:0;"></div>
+            <!-- Text area: 3-row hierarchy -->
+            <div style="flex:60;padding:3px 3px 2px;display:flex;flex-direction:column;position:relative;z-index:1;">
+              <!-- Row1: Title — Agent ID centered -->
+              <div style="text-align:center;font-size:7px;font-family:monospace;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${a.id}</div>
+              <!-- Row2: Subtitle — model (left) + state (right) -->
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:1px;">
+                <span style="font-size:5px;font-family:monospace;color:rgba(255,255,255,0.45);">${a.model}</span>
+                <span style="font-size:5px;font-family:monospace;font-weight:500;color:${c};">● ${sn}</span>
+              </div>
+              <!-- Row3: Body — message, multi-line -->
+              <div style="font-size:4px;color:rgba(255,255,255,0.45);line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-all;flex:1;">${a.msg}</div>
+            </div>
+            <!-- Edge glow -->
+            <div style="position:absolute;bottom:0;left:0;right:0;height:4px;
+                        background:linear-gradient(0deg,${c},transparent);opacity:0.4;border-radius:0 0 5px 5px;"></div>
+          </div>`;
+        }).join('')}
+        ${Array.from({length: g.cols * g.rows - 6}, () =>
+          `<div style="border:1px dashed rgba(255,255,255,0.05);border-radius:5px;display:flex;align-items:center;justify-content:center;">
+            <span style="color:rgba(255,255,255,0.06);font-size:14px;">+</span>
+          </div>`
+        ).join('')}
+      </div>
+    </div>
+    <div style="text-align:center;font-size:11px;color:var(--text-tertiary);margin-top:8px;">
+      Cell 有效空间占 100%，底部灯带指示状态
+    </div>
+  `;
+}
+
+// ========== EVENT BINDINGS ==========
+['ctrl-width','ctrl-height','ctrl-gap','ctrl-pad','ctrl-img-ratio'].forEach(id => {
+  document.getElementById(id).addEventListener('input', renderGrid);
+});
+['ctrl-separator','ctrl-glow','ctrl-texture'].forEach(id => {
+  document.getElementById(id).addEventListener('change', renderGrid);
+});
+
+// Background style buttons
+document.getElementById('bg-style-group').addEventListener('click', e => {
+  if (e.target.classList.contains('btn')) {
+    document.querySelectorAll('#bg-style-group .btn').forEach(b => b.classList.remove('active'));
+    e.target.classList.add('active');
+    currentBgStyle = e.target.dataset.style;
+    renderGrid();
+    renderAnatomyCell();
+  }
+});
+
+// No-texture class
+const style = document.createElement('style');
+style.textContent = '.grid-container.no-texture::before { display: none !important; }';
+document.head.appendChild(style);
+
+// ========== INIT ==========
+renderGrid();
+renderAnatomyCell();
+renderComparison();
+</script>
+</body>
+</html>
