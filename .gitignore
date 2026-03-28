@@ -1,0 +1,41 @@
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.xccheckout
+*.moved-aside
+DerivedData/
+*.hmap
+*.ipa
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+Packages/
+
+# IDE
+*.idea/
+*.vscode/
+
+# BuddyPulse runtime
+*.sock
+
+# Build artifacts
+dist/
+
+# Temporary files
+/tmp/
+*.log
+
+# Note: .codebuddy/ is intentionally NOT excluded — it contains
+# agent definitions, skills, rules, and project memory that should be version controlled.
